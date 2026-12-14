@@ -1,7 +1,7 @@
 name: CI
 
 # Build-only verification. Compiles each host's full system closure on a
-# throwaway runner — no activation, no tailnet, no secrets. These are the
+# throwaway runner — no activation, no tailnet, read-only source credentials. These are the
 # checks to mark "required" in branch protection so only buildable configs
 # can merge to main.
 
@@ -37,11 +37,21 @@ jobs:
           extra-conf: |
             access-tokens = github.com=${{ secrets.JAMYE_PLZ_REPO }}
 
+      - name: Fetch pinned estate-tinder source
+        if: matrix.host == 'alfheim'
+        env:
+          GH_TOKEN: ${{ secrets.ESTATE_TINDER_READ }}
+        run: bash modules/aspects/_estate-tinder/prefetch.sh
+
       - name: Build ${{ matrix.host }} system closure
         run: |
           nix build \
             ".#nixosConfigurations.${{ matrix.host }}.config.system.build.toplevel" \
             --no-link --print-out-paths
+
+      - name: Test packaged estate-tinder against disposable PostgreSQL
+        if: matrix.host == 'alfheim'
+        run: nix develop .#estate-tinder-test --command bash tests/estate-tinder.sh
 
       - name: Verify inactive jamye-plz and MinIO compatibility
         run: |

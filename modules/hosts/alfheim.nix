@@ -6,6 +6,7 @@
       den.aspects.homelab-base
       den.aspects.podman
       den.aspects.jamye-server
+      den.aspects.estate-tinder
     ];
 
     nixos = {lib, ...}: {

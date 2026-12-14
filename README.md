@@ -30,7 +30,7 @@ requests, and rolled out by CI/CD.
 | --- | --- | --- |
 | `yggdrasil` | Edge / infrastructure | Cloudflare Tunnel, Caddy ingress, monitoring, status page |
 | `midgard` | Application host | Forgejo, Vaultwarden, Homepage, Podman-backed applications |
-| `alfheim` | OCI ARM node | ARM/cloud-host validation and `jamye-server` |
+| `alfheim` | OCI ARM node | ARM/cloud-host validation, `jamye-server`, and [estate-tinder (tailnet only)](modules/aspects/_estate-tinder/) |
 
 ## Architecture
 

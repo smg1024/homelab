@@ -41,6 +41,12 @@ jobs:
           extra-conf: |
             access-tokens = github.com=${{ secrets.JAMYE_PLZ_REPO }}
 
+      - name: Fetch pinned estate-tinder source
+        if: matrix.host == 'alfheim'
+        env:
+          GH_TOKEN: ${{ secrets.ESTATE_TINDER_READ }}
+        run: bash modules/aspects/_estate-tinder/prefetch.sh
+
       - name: Join tailnet (ephemeral)
         uses: tailscale/github-action@v3
         with:
