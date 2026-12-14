@@ -8,6 +8,7 @@
       den.aspects.homepage
       den.aspects.forgejo
       den.aspects.vaultwarden
+      den.aspects.estate-recovery
     ];
 
     nixos = {pkgs, ...}: {
