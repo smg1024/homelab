@@ -4,6 +4,7 @@
     pkgs,
     ...
   }: let
+    estate = import ./_estate-tinder/network.nix;
     blog = inputs.blog.packages.${pkgs.stdenv.hostPlatform.system}.default;
     docs = inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.docs;
   in {
@@ -118,6 +119,17 @@
       virtualHosts."http://yggdrasil.tail6fc192.ts.net:3002".extraConfig = ''
         reverse_proxy http://127.0.0.1:3001
       '';
+
+      virtualHosts.${estate.domain} = {
+        logFormat = null;
+        extraConfig = ''
+          @tailnet remote_ip 100.64.0.0/10 fd7a:115c:a1e0::/48
+          handle @tailnet {
+            reverse_proxy http://${estate.host}:${estate.port}
+          }
+          respond 404
+        '';
+      };
 
       virtualHosts."jamye-api.ridewithmin.com".extraConfig = ''
         reverse_proxy http://alfheim.tail6fc192.ts.net:8080 {

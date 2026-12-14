@@ -5,6 +5,11 @@ keys:
   - &alfheim age1whvjze7vklt4nr20jsynqg6t5vzd9k9sf7s8tf977tw7wsnkl3ss3ehmss
 
 creation_rules:
+  - path_regex: secrets/estate-tinder\.yaml$
+    key_groups:
+      - age:
+          - *poby
+          - *alfheim
   - path_regex: secrets/[^/]+\.yaml$
     key_groups:
       - age:
