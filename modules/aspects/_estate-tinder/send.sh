@@ -22,6 +22,9 @@ for attempt in 1 2; do
     echo offsite_stored
     exit 0
   fi
+  case "$reply" in
+    offsite_conflict|offsite_full) echo "$reply" >&2; exit 1 ;;
+  esac
   echo "offsite_transfer_failed attempt=$attempt" >&2
 done
 exit 1

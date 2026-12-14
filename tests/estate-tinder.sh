@@ -14,15 +14,16 @@ cleanup() {
   if [[ -e "$root/data/postmaster.pid" ]]; then
     pg_ctl -D "$root/data" -m fast -w stop
   fi
+  if [[ -e "$root/ledger/postmaster.pid" ]]; then
+    pg_ctl -D "$root/ledger" -m fast -w stop
+  fi
   rm -rf "$root"
 }
 trap cleanup EXIT
 initdb -D "$root/data" --auth-local=peer --auth-host=reject -E UTF8 --locale=C >/dev/null
 printf 'local all all peer map=estate\n' > "$root/data/pg_hba.conf"
 printf 'estate %s %s\nestate %s estate-tinder\n' "$(id -un)" "$(id -un)" "$(id -un)" > "$root/data/pg_ident.conf"
-for role in estate_backup estate_setup estate_reader estate_writer; do
-  printf 'estate %s %s\n' "$(id -un)" "$role" >> "$root/data/pg_ident.conf"
-done
+printf 'estate %s estate_backup\n' "$(id -un)" >> "$root/data/pg_ident.conf"
 pg_ctl -D "$root/data" -o "-h '' -k $root" -w start
 createuser -h "$root" estate-tinder
 createdb -h "$root" -O estate-tinder estate
@@ -58,17 +59,29 @@ SSH
   age -d -i "$root/identity" "${files[0]}" | pg_restore --list >/dev/null
   [[ $(psql -XAt -d estate -c 'SELECT count(*) FROM local_backup_audit') == 1 ]]
 
-  # Repeated provisioning must preserve the operator's ledger binding.
+  # Use the production authentication rules in a separate disposable cluster.
+  ESTATE_LEDGER_SOURCE_ID=$(psql -XAt -d estate -c 'SELECT id FROM deletion_ledger_source WHERE singleton')
+  export ESTATE_LEDGER_SOURCE_ID
+  initdb -D "$root/ledger" --auth-local=peer --auth-host=reject -E UTF8 --locale=C >/dev/null
+  cp modules/aspects/_estate-tinder/ledger-hba.conf "$root/ledger/pg_hba.conf"
+  printf '\nlocal all %s peer\n' "$(id -un)" >> "$root/ledger/pg_hba.conf"
+  printf 'operator %s estate_setup\noperator %s estate_reader\n' "$(id -un)" "$(id -un)" > "$root/ledger/pg_ident.conf"
+  PGPORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
+  export PGPORT
+  pg_ctl -D "$root/ledger" -o "-p $PGPORT -h 127.0.0.1 -k $root" -w start
   psql -Xq -v ON_ERROR_STOP=1 -c "CREATE ROLE disposable PASSWORD 'synthetic'"
   psql -XAt -c "SELECT rolpassword FROM pg_authid WHERE rolname='disposable'" > "$CREDENTIALS_DIRECTORY/verifier"
   bash modules/aspects/_estate-tinder/ledger.sh
-  export ESTATE_LEDGER_SETUP_URL="postgresql+psycopg://estate_setup@localhost/estate_ledger?host=$root"
-  ESTATE_LEDGER_SOURCE_ID=$(psql -XAt -d estate -c 'SELECT id FROM deletion_ledger_source WHERE singleton')
-  export ESTATE_LEDGER_SOURCE_ID
+  export ESTATE_LEDGER_SETUP_URL="postgresql+psycopg://estate_setup@localhost/estate_ledger?host=$root&port=$PGPORT"
   estate-tinder estate_api.ledger_setup --initialize-empty | jq -e '.state == "ledger_initialized"'
   bash modules/aspects/_estate-tinder/ledger.sh
   if estate-tinder estate_api.ledger_setup --initialize-empty; then exit 1; fi
   [[ $(psql -XAt -U estate_reader -d estate_ledger -c 'SELECT count(*) FROM deletion_ledger_metadata') == 1 ]]
+  if psql -X -U estate_reader -d estate_ledger -c 'UPDATE deletion_ledger_metadata SET singleton=true' 2>/dev/null; then exit 1; fi
+  export PGHOST=127.0.0.1 PGUSER=estate_writer PGDATABASE=estate_ledger PGPASSWORD=synthetic
+  [[ $(psql -XAtw -c 'SELECT count(*) FROM deletion_ledger_metadata') == 1 ]]
+  if PGPASSWORD=invalid psql -Xw -c 'SELECT 1' 2>/dev/null; then exit 1; fi
+  if psql -Xw -U estate_reader -c 'SELECT 1' 2>/dev/null; then exit 1; fi
 )
 ESTATE_CURSOR_SIGNING_KEY="disposable-only-0123456789abcdef0123456789" \
   estate-tinder uvicorn estate_api.app:create_app --factory --uds "$root/api.sock" --no-access-log &

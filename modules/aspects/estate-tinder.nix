@@ -26,14 +26,7 @@
       ESTATE_DATABASE_URL = "postgresql+psycopg://estate-tinder@localhost/estate?host=${socket}";
       ESTATE_DEVELOPMENT_FIXTURES = "0";
     };
-    restrictions = {
-      LogNamespace = "estate-tinder";
-      NoNewPrivileges = true;
-      PrivateTmp = true;
-      ProtectHome = true;
-      ProtectSystem = "strict";
-      UMask = "0077";
-    };
+    inherit (import ./_estate-tinder/policy.nix) restrictions journal;
     app =
       restrictions
       // {
@@ -74,12 +67,7 @@
       group = user;
     };
 
-    environment.etc."systemd/journald@estate-tinder.conf".text = ''
-      [Journal]
-      MaxRetentionSec=14day
-      MaxFileSec=1day
-      SystemMaxUse=128M
-    '';
+    environment.etc."systemd/journald@estate-tinder.conf".text = journal;
 
     sops.secrets =
       lib.optionalAttrs sendBackups {

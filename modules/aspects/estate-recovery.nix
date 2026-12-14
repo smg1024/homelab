@@ -15,11 +15,7 @@
     directory = "/var/lib/estate-tinder-backups";
     socket = "/run/${db}";
     pg = pkgs.postgresql_17;
-    hba = pkgs.writeText "pg_hba.conf" ''
-      local all ${db} peer
-      local estate_ledger estate_setup,estate_reader peer map=operator
-      host estate_ledger estate_writer 127.0.0.1/32 scram-sha-256
-    '';
+    hba = ./_estate-tinder/ledger-hba.conf;
     ident = pkgs.writeText "pg_ident.conf" ''
       operator poby estate_setup
       operator poby estate_reader
@@ -32,14 +28,7 @@
       cd ${directory}
       exec ${pkgs.coreutils}/bin/timeout 15m ${archive} receive
     '';
-    restrictions = {
-      LogNamespace = "estate-tinder";
-      NoNewPrivileges = true;
-      PrivateTmp = true;
-      ProtectHome = true;
-      ProtectSystem = "strict";
-      UMask = "0077";
-    };
+    inherit (import ./_estate-tinder/policy.nix) restrictions journal;
   in {
     assertions = [
       {
@@ -79,12 +68,7 @@
       Match all
     '';
     systemd.tmpfiles.rules = lib.optional provisionVault "d ${directory} 0700 ${inbox} ${inbox} -";
-    environment.etc."systemd/journald@estate-tinder.conf".text = ''
-      [Journal]
-      MaxRetentionSec=14day
-      MaxFileSec=1day
-      SystemMaxUse=128M
-    '';
+    environment.etc."systemd/journald@estate-tinder.conf".text = journal;
     systemd.timers.estate-backup-sweep = {
       wantedBy = lib.optional provisionVault "timers.target";
       timerConfig = {

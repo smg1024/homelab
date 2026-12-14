@@ -1,5 +1,6 @@
 """Run inside the dedicated inbox. The SSH client has no filename or cleanup option."""
 import fcntl
+from contextlib import nullcontext
 import hashlib
 import os
 from pathlib import Path
@@ -24,29 +25,39 @@ def receive(now):
     if not now - WEEK < stamp <= now or not 0 < size <= MAX_BYTES:
         raise ValueError
     final = Path(f"{stamp}-{digest}.age")
-    with tempfile.NamedTemporaryFile(dir=".", prefix=".receiving-") as staged:
+    existing = list(Path(".").glob(f"{stamp}-*.age"))
+    if existing and (existing != [final] or final.is_symlink() or not final.is_file()):
+        return "offsite_conflict"
+    # Seven daily slots plus one boundary overlap. Keep space for the ledger.
+    if not existing and (
+        len(list(Path(".").glob("*.age"))) >= 8 or shutil.disk_usage(".").free < size + 2 * 1024**3
+    ):
+        return "offsite_full"
+    target = nullcontext() if existing else tempfile.NamedTemporaryFile(dir=".", prefix=".receiving-")
+    with target as staged:
         checksum = hashlib.sha256()
         pending = size
         while pending:
             chunk = stream.read(min(pending, 1024**2))
             if not chunk or (pending == size and not chunk.startswith(MAGIC)):
                 raise ValueError
-            staged.write(chunk)
+            if staged is not None:
+                staged.write(chunk)
             checksum.update(chunk)
             pending -= len(chunk)
         if stream.read(1) or checksum.hexdigest() != digest or time.time() >= stamp + WEEK:
             raise ValueError
-        staged.flush()
-        os.fsync(staged.fileno())
-        existing = list(Path(".").glob(f"{stamp}-*.age"))
-        if not existing:
+        if staged is not None:
+            staged.flush()
+            os.fsync(staged.fileno())
             os.link(staged.name, final)
-        elif existing != [final] or final.is_symlink() or not final.is_file():
-            raise ValueError
         else:
             with final.open("rb") as prior:
                 if hashlib.file_digest(prior, "sha256").hexdigest() != digest:
                     raise ValueError
+    if time.time() >= stamp + WEEK:
+        raise ValueError
+    return "stored"
 
 
 def sweep(now):
@@ -66,8 +77,6 @@ def sweep(now):
                         damaged = True
                     else:
                         latest = max(latest, stamp)
-        elif path.name.startswith(".receiving-"):
-            path.unlink()
     if damaged:
         return "offsite_corrupt"
     if not latest:
@@ -78,11 +87,18 @@ def sweep(now):
 def main():
     try:
         with open(".archive.lock", "a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            # Serialize senders and partial cleanup only. Published files are immutable.
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                if sys.argv[1:] == ["receive"]:
+                    raise
+            else:
+                for partial in Path(".").glob(".receiving-*"):
+                    partial.unlink()
             now = int(time.time())
             if sys.argv[1:] == ["receive"]:
-                receive(now)
-                status = "stored"
+                status = receive(now)
             elif sys.argv[1:] in (["sweep"], ["sweep", "--monitor"]):
                 try:
                     status = sweep(now)
