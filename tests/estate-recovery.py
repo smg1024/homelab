@@ -30,6 +30,18 @@ with tempfile.TemporaryDirectory() as workspace:
         return f"{stamp} {len(payload)} {checksum}\n".encode() + payload
 
     assert run("sweep", code=1) == b"offsite_missing\n"
+    constrained = subprocess.run(
+        [sys.executable, "-c", """
+import runpy, shutil, sys, types
+available = int(sys.argv.pop())
+shutil.disk_usage = lambda path: types.SimpleNamespace(free=available)
+sys.argv.pop(0)
+runpy.run_path(sys.argv[0], run_name="__main__")
+""", tool, "receive", str(2 * 1024**3 + len(encrypted) - 1)],
+        input=frame(now), capture_output=True, timeout=10,
+    )
+    assert constrained.returncode == 1 and constrained.stdout == b"offsite_full\n"
+    assert not list(Path(".").glob("*.age"))
     assert run("receive", frame(now)) == b"stored\n"
     assert run("receive", frame(now)) == b"stored\n"
     [archive] = list(Path(".").glob("*.age"))

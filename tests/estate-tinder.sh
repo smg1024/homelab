@@ -78,6 +78,8 @@ SSH
   if estate-tinder estate_api.ledger_setup --initialize-empty; then exit 1; fi
   [[ $(psql -XAt -U estate_reader -d estate_ledger -c 'SELECT count(*) FROM deletion_ledger_metadata') == 1 ]]
   if psql -X -U estate_reader -d estate_ledger -c 'UPDATE deletion_ledger_metadata SET singleton=true' 2>/dev/null; then exit 1; fi
+  # A valid disposable password ensures only the transport rule denies reader TCP.
+  psql -Xq -v ON_ERROR_STOP=1 -c "ALTER ROLE estate_reader PASSWORD 'synthetic'"
   export PGHOST=127.0.0.1 PGUSER=estate_writer PGDATABASE=estate_ledger PGPASSWORD=synthetic
   [[ $(psql -XAtw -c 'SELECT count(*) FROM deletion_ledger_metadata') == 1 ]]
   if PGPASSWORD=invalid psql -Xw -c 'SELECT 1' 2>/dev/null; then exit 1; fi
