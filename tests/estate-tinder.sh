@@ -45,6 +45,7 @@ python3 tests/estate-recovery.py
 set -euo pipefail
 [[ "${!#}" == estate-inbox@fixture ]]
 cd "$INBOX"
+touch contacted
 receipt=$(python3 -I "$RECEIVER" receive)
 if [[ ! -f lost ]]; then touch lost; exit 1; fi
 echo "$receipt"
@@ -52,8 +53,14 @@ SSH
   chmod +x "$root/bin/ssh"
   export PATH="$root/bin:$PATH"
   export ESTATE_DATABASE_URL="postgresql+psycopg://estate_backup@localhost/estate?host=$root"
+  # A quarantined trial must never reach the vault or refresh the success clock.
+  psql -Xqw -v ON_ERROR_STOP=1 -c "ALTER DATABASE estate SET estate.restore_blocked = 'on'"
+  if bash modules/aspects/_estate-tinder/send.sh; then exit 1; fi
+  [[ ! -e "$INBOX/contacted" && -z $(ls -A "$STATE_DIRECTORY") ]]
+  [[ $(psql -XAtw -d estate -c 'SELECT count(*) FROM local_backup_audit') == 0 ]]
+  psql -Xqw -v ON_ERROR_STOP=1 -c 'ALTER DATABASE estate RESET estate.restore_blocked'
   bash modules/aspects/_estate-tinder/send.sh
-  [[ -f "$INBOX/lost" && -z $(ls -A "$STATE_DIRECTORY") ]]
+  [[ -f "$INBOX/contacted" && -f "$INBOX/lost" && -z $(ls -A "$STATE_DIRECTORY") ]]
   files=("$INBOX"/*.age)
   [[ ${#files[@]} == 1 ]]
   age -d -i "$root/identity" "${files[0]}" | pg_restore --list >/dev/null
