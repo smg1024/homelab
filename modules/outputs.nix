@@ -16,7 +16,7 @@
       {docs = pkgs.callPackage ../docs/shell.nix {};}
       // onArm {
         estate-tinder-test = pkgs.mkShellNoCC {
-          packages = [estate (pkgs.lib.getBin pkgs.postgresql_17) pkgs.curl pkgs.jq];
+          packages = [estate (pkgs.lib.getBin pkgs.postgresql_17) pkgs.curl pkgs.jq pkgs.age pkgs.python3 pkgs.coreutils];
         };
       };
     checks.minio-compat = import ../tests/minio-compat.nix {
